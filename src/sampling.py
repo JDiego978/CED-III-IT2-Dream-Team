@@ -4,10 +4,13 @@ Pipeline:
     1. Map each emotion id to a sentiment group (positive / negative / ambiguous / neutral).
     2. Label each comment: one group if all its emotions share it, otherwise "mixed".
     3. Keep only positive and negative comments, remove duplicated texts.
-    4. Sample a balanced dataset (500 positive + 500 negative) with a fixed seed.
+    4. Preprocess the text and drop comments that end up empty.
+    5. Sample a balanced dataset (500 positive + 500 negative) with a fixed seed.
 """
 
 import pandas as pd
+
+from src.preprocessing import preprocess_dataframe
 
 SEED = 42
 SAMPLES_PER_CLASS = 500
@@ -51,6 +54,11 @@ def drop_duplicate_texts(df: pd.DataFrame) -> pd.DataFrame:
     return df.drop_duplicates(subset="text", keep="first").reset_index(drop=True)
 
 
+def drop_empty_comments(df: pd.DataFrame) -> pd.DataFrame:
+    """Remove comments with no tokens left after preprocessing."""
+    return df[df["tokens"].map(len) > 0].reset_index(drop=True)
+
+
 def balanced_sample(
     df: pd.DataFrame, n_per_class: int = SAMPLES_PER_CLASS, seed: int = SEED
 ) -> pd.DataFrame:
@@ -73,9 +81,13 @@ def build_balanced_dataset(
     n_per_class: int = SAMPLES_PER_CLASS,
     seed: int = SEED,
 ) -> pd.DataFrame:
-    """Run the whole pipeline on the full GoEmotions DataFrame."""
+    """Run the whole pipeline on the full GoEmotions DataFrame.
+
+    Preprocessing happens before sampling so that comments left empty after
+    cleaning are discarded without breaking the 500/500 balance.
+    """
     id_to_group = build_id_to_group(emotions, mapping)
     labeled = add_sentiment(df, id_to_group)
-    return balanced_sample(
-        drop_duplicate_texts(keep_binary(labeled)), n_per_class, seed
-    )
+    candidates = drop_duplicate_texts(keep_binary(labeled))
+    processed = drop_empty_comments(preprocess_dataframe(candidates))
+    return balanced_sample(processed, n_per_class, seed)

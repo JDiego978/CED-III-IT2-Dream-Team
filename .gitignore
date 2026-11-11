@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large model weights (keep only small ones)
+outputs/saved_models/*.h5
+outputs/saved_models/*.pt
+outputs/saved_models/*.bin
+outputs/saved_models/*.safetensors

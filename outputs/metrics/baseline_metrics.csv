@@ -1,0 +1,4 @@
+,accuracy,precision,recall,f1,kappa
+most_frequent,0.5,0.0,0.0,0.0,0.0
+stratified,0.5,0.5,0.51,0.505,0.0
+uniform,0.48,0.48,0.48,0.48,-0.04

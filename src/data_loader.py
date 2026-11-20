@@ -30,7 +30,10 @@ def _read_path(filename: str, raw_dir: Path) -> Path:
 def load_emotions(raw_dir: Path = RAW_DIR) -> list[str]:
     """Return the emotion names; the list index is the emotion id."""
     path = _read_path("emotions.txt", raw_dir)
-    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    names = [line.strip() for line in path.read_text(encoding="utf-8").strip().splitlines()]
+    if not all(names):
+        raise ValueError(f"{path} has blank lines; they would shift the emotion ids.")
+    return names
 
 
 def load_sentiment_mapping(raw_dir: Path = RAW_DIR) -> dict[str, list[str]]:

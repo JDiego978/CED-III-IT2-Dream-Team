@@ -34,11 +34,11 @@ mixed comments are discarded), duplicates are removed, and a balanced dataset of
 README.md
 requirements.txt
 data/
-├── raw/             # original GoEmotions files (not uploaded, see data/README.md)
-├── processed/       # preprocessed and tokenized data
-└── README.md        # dataset source and preprocessing description
+├── raw/             # original GoEmotions files from Kaggle (~4 MB, included)
+├── processed/       # train.csv (640), validation.csv (160), test.csv (200)
+└── README.md        # dataset source, decisions and preprocessing
 notebooks/           # 01_eda, 02_baseline_model, 03_dense_rnn_lstm, 04_transformer_extension
-src/                 # preprocessing, models, train, evaluate, visualize
+src/                 # data_loader, sampling, preprocessing, split (+ models, train, evaluate)
 outputs/             # figures, metrics, saved models
 docs/                # report.pdf, presentation.pdf, references.bib
 prompts/             # record of generative-AI usage
@@ -57,9 +57,23 @@ pip install -r requirements.txt
 
 ## How to run
 
-1. Download the filtered GoEmotions files (`train.tsv`, `dev.tsv`, `test.tsv`) and place them in
-   `data/raw/` (see `data/README.md`).
-2. Run the notebooks in `notebooks/` in numeric order.
+1. The raw GoEmotions files are already in `data/raw/` and the processed splits in
+   `data/processed/`. To regenerate the processed data from the raw files:
+
+   ```bash
+   python -m src.split
+   ```
+
+2. Run the notebooks in `notebooks/` in numeric order. In VS Code, select the kernel of the
+   environment where `requirements.txt` was installed.
+3. Models load the data with:
+
+   ```python
+   from src.split import load_processed
+   train, validation, test = load_processed()
+   ```
+
+   Tune hyperparameters on `validation`; use `test` only for the final evaluation.
 
 ## Status
 

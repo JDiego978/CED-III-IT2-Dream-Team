@@ -35,3 +35,26 @@ Observations:
 Decision: **lr 5e-5, batch 16, 4 epochs** → `outputs/metrics/distilbert_config.json`.
 Open point: the optimum is at the edge of the grid; not extended to avoid overfitting a
 160-comment validation set.
+
+## 2026-11-23 — Final evaluation on test (run once)
+
+Configuration from `distilbert_config.json`, trained on the 640 training comments only, 5 seeds.
+Official result = seed 42 (fixed in advance). Per-seed results:
+`outputs/metrics/distilbert_seed_variability.csv`.
+
+| seed | test accuracy | test F1 | test kappa |
+|---:|---:|---:|---:|
+| **42 (official)** | **0.890** | **0.890** | **0.780** |
+| 7 | 0.860 | 0.854 | 0.720 |
+| 2024 | 0.860 | 0.861 | 0.720 |
+| 123 | 0.875 | 0.869 | 0.750 |
+| 31415 | 0.870 | 0.865 | 0.740 |
+| mean ± std | 0.871 ± 0.012 | 0.868 ± 0.014 | 0.742 ± 0.025 |
+
+- Seed 42 happened to be the best seed on test; the mean is the fair number to compare with.
+- Train accuracy 0.994 vs test 0.890: near-memorisation of train, generalisation comes from
+  pretraining.
+- 71 s training, 2.9 ms/comment inference (GTX 1650 Ti).
+- 22 test errors (11 per class), mostly with confidence > 0.97: sarcasm ("Improvement amirite?"),
+  double negation ("I can't not pick ..."), and debatable gold labels ("He literally looks like a
+  potato" = positive).

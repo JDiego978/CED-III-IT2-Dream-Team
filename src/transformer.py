@@ -1,4 +1,4 @@
-"""DistilBERT extension: data preparation for fine-tuning a pretrained Transformer.
+"""DistilBERT extension: data preparation, fine-tuning and prediction.
 
 The Transformer uses the same train / validation / test parts as every other model,
 but it reads the **original** ``text`` column, not ``clean_text``:
@@ -18,12 +18,30 @@ Typical use:
 
     tokenizer = load_tokenizer()
     train, validation, test = load_processed()
-    loader = make_loader(train, tokenizer, batch_size=16, shuffle=True)
+    model = load_model(seed=42)
+    run = fine_tune(model, make_loader(train, tokenizer, 16, shuffle=True),
+                    make_loader(validation, tokenizer, 32), epochs=3, learning_rate=3e-5)
+    probs, _ = predict_proba(model, make_loader(test, tokenizer, 32))
+
+Training choices: every layer is fine-tuned (not only the head) with AdamW,
+weight decay 0.01 (not on biases / LayerNorm), 10% linear warm-up then linear
+decay, gradient clipping at 1.0 and mixed precision on GPU.
 """
 
+import random
+import time
+
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
-from transformers import AutoTokenizer, DataCollatorWithPadding
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    DataCollatorWithPadding,
+    get_linear_schedule_with_warmup,
+)
+
+from src.evaluate import compute_metrics, to_labels
 
 MODEL_NAME = "distilbert-base-uncased"
 TEXT_COLUMN = "text"
@@ -78,3 +96,113 @@ def make_loader(
         generator=generator,
         collate_fn=DataCollatorWithPadding(tokenizer),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Fine-tuning and prediction
+# --------------------------------------------------------------------------- #
+
+def set_seed(seed: int) -> None:
+    """Seed Python, NumPy and PyTorch so a run can be repeated."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+def get_device() -> torch.device:
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def load_model(model_name: str = MODEL_NAME, seed: int = 42):
+    """Pretrained DistilBERT body + a new 2-class head (seeded initialization)."""
+    set_seed(seed)
+    return AutoModelForSequenceClassification.from_pretrained(model_name, num_labels=2)
+
+
+def count_parameters(model) -> dict[str, int]:
+    """Total and trainable parameters."""
+    total = sum(p.numel() for p in model.parameters())
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    return {"total": total, "trainable": trainable}
+
+
+@torch.no_grad()
+def predict_proba(model, loader: DataLoader, device=None) -> tuple[np.ndarray, float]:
+    """Probability of the positive class for each example, and the mean loss."""
+    device = device or get_device()
+    model.to(device).eval()
+    probs, losses = [], []
+    for batch in loader:
+        batch = {key: value.to(device) for key, value in batch.items()}
+        output = model(**batch)
+        losses.append(output.loss.item() * len(batch["labels"]))
+        probs.append(torch.softmax(output.logits.float(), dim=-1)[:, 1].cpu().numpy())
+    return np.concatenate(probs), float(np.sum(losses) / len(loader.dataset))
+
+
+def fine_tune(
+    model,
+    train_loader: DataLoader,
+    val_loader: DataLoader | None = None,
+    epochs: int = 3,
+    learning_rate: float = 3e-5,
+    weight_decay: float = 0.01,
+    warmup_ratio: float = 0.1,
+    stop_after: int | None = None,
+    device=None,
+    verbose: bool = True,
+) -> dict:
+    """Fine-tune every layer with AdamW and a linear warm-up/decay schedule.
+
+    The schedule is laid out over ``epochs`` epochs. After each epoch the model is
+    evaluated on ``val_loader`` (if given), so one run gives the validation curve
+    for 1..``epochs`` epochs. ``stop_after=k`` stops after epoch k *on the same
+    schedule*, which reproduces exactly the model measured at epoch k of that curve.
+    Returns the per-epoch ``history`` and the training time in seconds.
+    """
+    device = device or get_device()
+    model.to(device)
+    no_decay = ("bias", "LayerNorm.weight")
+    groups = [
+        {"params": [p for n, p in model.named_parameters() if not n.endswith(no_decay)],
+         "weight_decay": weight_decay},
+        {"params": [p for n, p in model.named_parameters() if n.endswith(no_decay)],
+         "weight_decay": 0.0},
+    ]
+    optimizer = torch.optim.AdamW(groups, lr=learning_rate)
+    total_steps = epochs * len(train_loader)
+    scheduler = get_linear_schedule_with_warmup(
+        optimizer, int(warmup_ratio * total_steps), total_steps
+    )
+    use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
+    history, start = [], time.perf_counter()
+    for epoch in range(1, (stop_after or epochs) + 1):
+        model.train()
+        running = 0.0
+        for batch in train_loader:
+            batch = {key: value.to(device) for key, value in batch.items()}
+            optimizer.zero_grad()
+            with torch.autocast(device.type, enabled=use_amp):
+                loss = model(**batch).loss
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(optimizer)
+            scaler.update()
+            scheduler.step()
+            running += loss.item() * len(batch["labels"])
+        record = {"epoch": epoch, "train_loss": running / len(train_loader.dataset)}
+        if val_loader is not None:
+            probs, val_loss = predict_proba(model, val_loader, device)
+            record.update(val_loss=val_loss, **{
+                f"val_{name}": value
+                for name, value in compute_metrics(val_loader.dataset.labels, to_labels(probs)).items()
+            })
+        history.append(record)
+        if verbose:
+            print(", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
+                            for k, v in record.items()))
+    return {"history": history, "train_seconds": time.perf_counter() - start}

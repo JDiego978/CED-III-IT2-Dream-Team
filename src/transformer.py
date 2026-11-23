@@ -206,3 +206,69 @@ def fine_tune(
             print(", ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
                             for k, v in record.items()))
     return {"history": history, "train_seconds": time.perf_counter() - start}
+
+
+# --------------------------------------------------------------------------- #
+# Interpretability
+# --------------------------------------------------------------------------- #
+
+def load_finetuned(model_dir):
+    """Load a saved fine-tuned model with "eager" attention, which can return the
+    attention weights (the default fused kernel does not)."""
+    return AutoModelForSequenceClassification.from_pretrained(
+        model_dir, attn_implementation="eager"
+    )
+
+
+@torch.no_grad()
+def positive_probability(model, tokenizer, texts, device=None) -> np.ndarray:
+    """P(positive) for a list of raw texts."""
+    device = device or get_device()
+    model.to(device).eval()
+    batch = tokenizer(list(texts), padding=True, truncation=True, max_length=MAX_LEN,
+                      return_tensors="pt").to(device)
+    return torch.softmax(model(**batch).logits.float(), dim=-1)[:, 1].cpu().numpy()
+
+
+@torch.no_grad()
+def attention_rollout(model, tokenizer, text: str, device=None) -> dict:
+    """Attention paid by [CLS] (the token the classifier reads) to every token.
+
+    Returns the WordPiece ``tokens``, the raw attention of [CLS] in the last layer
+    (``last_layer``, mean over heads) and the **attention rollout** (Abnar & Zuidema,
+    2020): heads are averaged, the residual connection is added as an identity
+    matrix, rows are renormalised and the layers are multiplied, so the result
+    tracks how much each input token flows into [CLS] through all 6 layers.
+    """
+    device = device or get_device()
+    model.to(device).eval()
+    encoded = tokenizer(text, truncation=True, max_length=MAX_LEN, return_tensors="pt").to(device)
+    output = model(**encoded, output_attentions=True)
+    layers = [layer[0].mean(dim=0).float().cpu().numpy() for layer in output.attentions]
+    n = layers[0].shape[0]
+    rollout = np.eye(n)
+    for attention in layers:
+        mixed = 0.5 * attention + 0.5 * np.eye(n)
+        mixed /= mixed.sum(axis=-1, keepdims=True)
+        rollout = mixed @ rollout
+    return {
+        "tokens": tokenizer.convert_ids_to_tokens(encoded["input_ids"][0]),
+        "last_layer": layers[-1][0],
+        "rollout": rollout[0],
+        "prob_positive": float(torch.softmax(output.logits.float(), dim=-1)[0, 1]),
+    }
+
+
+def word_occlusion(model, tokenizer, text: str, device=None):
+    """Effect of deleting each word on P(positive).
+
+    ``effect > 0``: the word pushes the prediction towards positive (removing it lowers
+    P(positive)); ``effect < 0``: it pushes towards negative. Unlike attention this
+    measures the output directly, and it works for any model that takes text.
+    """
+    import pandas as pd
+
+    words = text.split()
+    variants = [" ".join(words[:i] + words[i + 1:]) for i in range(len(words))]
+    probs = positive_probability(model, tokenizer, [text] + variants, device)
+    return pd.DataFrame({"word": words, "effect": probs[0] - probs[1:]})

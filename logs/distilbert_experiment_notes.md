@@ -58,3 +58,13 @@ Official result = seed 42 (fixed in advance). Per-seed results:
 - 22 test errors (11 per class), mostly with confidence > 0.97: sarcasm ("Improvement amirite?"),
   double negation ("I can't not pick ..."), and debatable gold labels ("He literally looks like a
   potato" = positive).
+
+## 2026-11-23 — Interpretability (official seed-42 model)
+
+- Attention rollout from [CLS] over the test set: 57% on [CLS]/[SEP], 11% on punctuation, 32% on
+  words; "This is good." and "This is not good." get almost the same pattern.
+- Word occlusion (delete one word, measure ΔP(positive)): "not" −0.99, "can't" −0.92; top cues on
+  test match the EDA log-odds words (sadly, sorry, hate / hope, thank, awesome).
+- 43% of test predictions flip by deleting a single word; the rest rely on redundant cues.
+- Conclusion: attention weights are not a faithful explanation here; occlusion is model-agnostic
+  and will be reused to compare interpretability across models.

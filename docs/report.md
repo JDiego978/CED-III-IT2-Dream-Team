@@ -96,7 +96,88 @@ strategies average 0.50 over 1,000 seeds, but 95% of their runs fall between 0.4
 model must clearly exceed about 0.58 accuracy (and a kappa of about 0.15) before it can be told apart
 from guessing on this test set.
 
-<!-- Sections 3-6: models, evaluation, comparative analysis, conclusions (teammates) -->
+<!-- Sections 3-4: Dense/RNN/LSTM models and their evaluation (teammates) -->
+
+## 5. Transformer extension and comparative analysis
+
+**DistilBERT.** We fine-tune `distilbert-base-uncased` [4] (6 layers, 12 attention heads, 67M
+parameters) with a two-class head on the same 640 training comments. Unlike the recurrent models it
+reads the **original text** with its pretrained WordPiece tokenizer: stopwords, punctuation and word
+order are context its attention was pretrained to use, and rare words are split into known sub-words,
+so only 0.1% of the validation/test tokens are unknown, against 47.6% `<OOV>` with the word-level
+vocabulary learned from 640 comments. All layers are trained with AdamW, weight decay 0.01, 10%
+linear warm-up and mixed precision. The learning rate (2e-5, 3e-5, 5e-5), batch size (16, 32) and
+number of epochs (1–4) were tuned on **validation**, repeating every configuration with 3 seeds because
+with so few examples the seed alone moves the F1 by up to 0.07. The best setting, **5e-5, batch 16,
+4 epochs**, reached a mean validation F1 of 0.873 ± 0.009; batch 16 won at every learning rate (twice
+as many updates per epoch). Validation loss rose after epoch 2 while F1 stayed flat: the model became
+over-confident without changing its decisions.
+
+**Test results.** With that configuration fixed, the model was trained once per seed and evaluated
+once on test. The official run (seed 42, fixed in advance) scores **accuracy 0.890, precision 0.890,
+recall 0.890, F1 0.890 and kappa 0.780**; over 5 seeds the mean is 0.871 ± 0.012 accuracy and
+0.742 ± 0.025 kappa, the range we use to compare models. Training accuracy is 0.994: with 67M
+parameters the model nearly memorises the training set, yet generalises because almost all its
+knowledge of English comes from pretraining, not from the 640 comments. Training takes 71 s on a
+GTX 1650 Ti and inference about 3 ms per comment.
+
+<!-- TODO when Dense/RNN/LSTM metrics are in outputs/metrics/: add Table 2 from
+notebooks/05_model_comparison.ipynb (test accuracy, precision, recall, F1, kappa, parameters,
+training time) and the McNemar p-values against DistilBERT. -->
+
+**Significance.** Accuracies on the same 200 comments are paired, so models are compared with the
+exact McNemar test [12] with Holm correction (notebook 05). DistilBERT versus the `most_frequent`
+baseline: 89 comments only DistilBERT gets right versus 11 only the baseline gets right,
+p < 10⁻¹⁵. Differences smaller than about 4–7 accuracy points between two models are within the noise
+of this test set.
+
+**Interpretability.** Attention maps are a tempting explanation, but they are not faithful here
+[7, 8]. With attention rollout [6], 57% of the attention from `[CLS]` goes to `[CLS]`/`[SEP]`, 11% to
+punctuation and only 32% to words, and "This is good." and "This is not good." receive almost the same
+pattern despite opposite predictions (0.997 vs 0.007). Word occlusion (delete a word and measure the
+change in P(positive)) does find the decisive words (*not* −0.99, *can't* −0.92) and, over the test
+set, recovers the polarity cues found in the EDA (*sorry, sadly, hate* / *thank, hope, awesome*).
+Because it only needs predictions, occlusion is the method that applies equally to the Dense, RNN and
+LSTM models. The 22 test errors are mostly made with confidence above 0.97 and fall into sarcasm
+("Improvement amirite?"), double negation ("I can't not pick [...] too damn fun") and debatable gold
+labels ("He literally looks like a potato" labeled positive).
+
+**Relation to Turing Machines.** A Turing Machine (TM) combines a finite control with an unbounded
+tape read **one cell at a time** [5]. The Dense network has no memory and no notion of order: it
+computes a fixed function of a bag of features. The vanilla RNN behaves like a TM that applies the
+same learned transition function at every step but owns a single fixed-size cell that it overwrites
+each time; with unbounded precision RNNs are Turing-complete [9], but with finite precision they act
+as finite automata, and the effect of an early *not* fades as the state is rewritten (vanishing
+gradient). The LSTM adds gates that learn when to write, keep or erase its cell state, which lets it
+count, something a finite-precision vanilla RNN cannot do [10]. The Transformer removes the sequential
+head altogether: every token reads every other token in one step (path length 1 instead of *n*),
+positions are processed in parallel and the cost grows with *n*²; it is Turing-complete only under
+unbounded precision and decoding steps [11], while a fixed-depth encoder like ours computes a bounded
+function of a 64-token window. Neural Turing Machines [13] join both views: a recurrent controller
+reading and writing an external memory through attention. Sentiment of a short comment is a finite,
+decidable function, so no model needs universal computation; the decisive difference in this task is
+not computational power but **prior knowledge**: DistilBERT starts from a model pretrained on about
+3.3 billion words, while the other models must learn English from 640 comments.
+
+## 6. Conclusions and future work
+
+<!-- TODO: add one sentence per neural model once their results are in Section 4. -->
+
+- A small pretrained Transformer clearly solves the task: 0.89 accuracy and 0.78 kappa on a balanced
+  test set where chance is 0.50 and the baseline cannot pass about 0.58, at the price of 67M
+  parameters, a GPU-friendly but heavier training and much weaker interpretability.
+- With only 640 training comments, results move by several points with the random seed; reporting
+  the mean over seeds and testing differences with McNemar is necessary before claiming that one
+  model is better.
+- Attention weights should not be read as explanations; behavioural tests such as occlusion are
+  more faithful and comparable across architectures.
+- The remaining errors (sarcasm, double negation, labels given without the thread's context) are
+  limits of both the models and the data.
+
+**Future work.** Use more of the 28,137 candidate comments (the 500 + 500 sample is a constraint of the
+assignment), try pretrained word embeddings (GloVe) in the recurrent models to separate the effect of
+the architecture from that of pretraining, compare with a Transformer trained from scratch, and
+evaluate on comments with their thread context to reduce label ambiguity.
 
 ## References
 
@@ -115,3 +196,26 @@ smaller, faster, cheaper and lighter," arXiv:1910.01108, 2019.
 
 [5] A. M. Turing, "On Computable Numbers, with an Application to the Entscheidungsproblem,"
 *Proc. London Mathematical Society*, vol. s2-42, no. 1, pp. 230–265, 1936.
+
+[6] S. Abnar and W. Zuidema, "Quantifying Attention Flow in Transformers," in *Proc. 58th Annual
+Meeting of the ACL*, 2020, pp. 4190–4197.
+
+[7] S. Jain and B. C. Wallace, "Attention is not Explanation," in *Proc. NAACL-HLT*, 2019,
+pp. 3543–3556.
+
+[8] S. Wiegreffe and Y. Pinter, "Attention is not not Explanation," in *Proc. EMNLP-IJCNLP*, 2019,
+pp. 11–20.
+
+[9] H. T. Siegelmann and E. D. Sontag, "On the Computational Power of Neural Nets," *Journal of
+Computer and System Sciences*, vol. 50, no. 1, pp. 132–150, 1995.
+
+[10] G. Weiss, Y. Goldberg, and E. Yahav, "On the Practical Computational Power of Finite Precision
+RNNs for Language Recognition," in *Proc. 56th Annual Meeting of the ACL*, 2018, pp. 740–745.
+
+[11] J. Pérez, P. Barceló, and J. Marinkovic, "Attention is Turing-Complete," *Journal of Machine
+Learning Research*, vol. 22, no. 75, pp. 1–35, 2021.
+
+[12] Q. McNemar, "Note on the Sampling Error of the Difference Between Correlated Proportions or
+Percentages," *Psychometrika*, vol. 12, no. 2, pp. 153–157, 1947.
+
+[13] A. Graves, G. Wayne, and I. Danihelka, "Neural Turing Machines," arXiv:1410.5401, 2014.

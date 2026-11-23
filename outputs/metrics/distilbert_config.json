@@ -1,0 +1,11 @@
+{
+  "model_name": "distilbert-base-uncased",
+  "learning_rate": 5e-05,
+  "batch_size": 16,
+  "schedule_epochs": 4,
+  "epochs": 4,
+  "max_len": 64,
+  "weight_decay": 0.01,
+  "warmup_ratio": 0.1,
+  "selected_by": "mean validation F1 over seeds [42, 7, 2024]"
+}

@@ -92,6 +92,7 @@ def _evaluate_split(model, X, y) -> dict[str, float]:
     y_pred = to_labels(model.predict(X, verbose=0))
     return compute_metrics(y, y_pred)
 
+
 def train_model(
     model_type: str = "dense",
     embedding_dim: int = 32,
@@ -158,3 +159,100 @@ def train_model(
             )
 
     return model, results, history
+
+
+def tune_hyperparameters(
+    model_type: str,
+    grid: dict[str, list],
+    epochs: int = 25,
+    patience: int = 3,
+    seed: int = DEFAULT_SEED,
+    verbose: int = 1,
+) -> list[dict[str, Any]]:
+    """Run grid search on the validation split and return trials sorted by validation F1."""
+    if not grid:
+        raise ValueError("Hyperparameter grid cannot be empty.")
+
+    model_name = resolve_model_name(model_type)
+    data = prepare_sequences()
+
+    keys, values = zip(*grid.items())
+    combinations = [dict(zip(keys, combo)) for combo in itertools.product(*values)]
+
+    trials = []
+    if verbose:
+        print(f"--- Starting grid search for {model_name} ({len(combinations)} trials) ---")
+
+    for i, params in enumerate(combinations, 1):
+        if verbose:
+            print(f"\n[Trial {i}/{len(combinations)}] Params: {params}")
+
+        model, history = _fit_single_run(
+            model_name=model_name,
+            data=data,
+            embedding_dim=params.get("embedding_dim", 32),
+            hidden_units=params.get("hidden_units", params.get("units", 32)),
+            dropout=params.get("dropout", 0.3),
+            learning_rate=params.get("learning_rate", 0.001),
+            batch_size=params.get("batch_size", 32),
+            epochs=epochs,
+            patience=patience,
+            seed=seed,
+            verbose=0,
+        )
+
+        val_metrics = _evaluate_split(model, data["X_val"], data["y_val"])
+        val_loss = float(min(history.history["val_loss"]))
+
+        trial_record = {
+            "trial": i,
+            "params": params,
+            "val_accuracy": val_metrics["accuracy"],
+            "val_precision": val_metrics["precision"],
+            "val_recall": val_metrics["recall"],
+            "val_f1": val_metrics["f1"],
+            "val_kappa": val_metrics["kappa"],
+            "val_loss": val_loss,
+            "epochs_ran": len(history.history["loss"]),
+        }
+        trials.append(trial_record)
+        if verbose:
+            print(
+                f"Result -> Val Acc: {val_metrics['accuracy']:.4f} | "
+                f"F1: {val_metrics['f1']:.4f} | Kappa: {val_metrics['kappa']:.4f} | "
+                f"Val Loss: {val_loss:.4f}"
+            )
+
+    trials.sort(key=lambda t: t["val_f1"], reverse=True)
+    if verbose:
+        print(f"\nBest configuration for {model_name}: {trials[0]}")
+    return trials
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Train neural models for sentiment analysis")
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="dense",
+        choices=["dense", "rnn", "simple_rnn", "lstm"],
+        help="Architecture to train",
+    )
+    parser.add_argument("--tune", action="store_true", help="Run hyperparameter search")
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help="Also evaluate on the test split (use only for final evaluation)",
+    )
+    args = parser.parse_args()
+
+    if args.tune:
+        param_grid = {
+            "embedding_dim": [16, 32],
+            "hidden_units": [16, 32],
+            "dropout": [0.2, 0.4],
+            "learning_rate": [0.001, 0.0005],
+        }
+        tune_hyperparameters(args.model, param_grid)
+    else:
+        train_model(args.model, evaluate_test=args.test)

@@ -91,3 +91,70 @@ def _evaluate_split(model, X, y) -> dict[str, float]:
     """Predict binary labels and compute project metrics for one data split."""
     y_pred = to_labels(model.predict(X, verbose=0))
     return compute_metrics(y, y_pred)
+
+def train_model(
+    model_type: str = "dense",
+    embedding_dim: int = 32,
+    hidden_units: int = 32,
+    dropout: float = 0.3,
+    learning_rate: float = 0.001,
+    batch_size: int = 32,
+    epochs: int = 30,
+    patience: int = 4,
+    evaluate_test: bool = False,
+    save_artifacts: bool = True,
+    seed: int = DEFAULT_SEED,
+    verbose: int = 1,
+) -> tuple[Any, dict[str, dict[str, float]], Any]:
+    """Train a model with early stopping, evaluate metrics, and optionally save artifacts.
+
+    Set ``evaluate_test=True`` only for the final evaluation after tuning.
+    Returns ``(model, results_by_part, history)``.
+    """
+    model_name = resolve_model_name(model_type)
+    data = prepare_sequences()
+
+    model, history = _fit_single_run(
+        model_name=model_name,
+        data=data,
+        embedding_dim=embedding_dim,
+        hidden_units=hidden_units,
+        dropout=dropout,
+        learning_rate=learning_rate,
+        batch_size=batch_size,
+        epochs=epochs,
+        patience=patience,
+        seed=seed,
+        verbose=verbose,
+    )
+
+    results = {
+        "train": _evaluate_split(model, data["X_train"], data["y_train"]),
+        "validation": _evaluate_split(model, data["X_val"], data["y_val"]),
+    }
+    if evaluate_test:
+        results["test"] = _evaluate_split(model, data["X_test"], data["y_test"])
+
+    if save_artifacts:
+        metric_file = save_metrics(model_name, results)
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        model_path = MODELS_DIR / f"{model_name}_model.keras"
+        model.save(model_path)
+        if verbose:
+            print(f"Metrics saved to {metric_file}")
+            print(f"Model saved to {model_path}")
+
+    if verbose:
+        val = results["validation"]
+        print(
+            f"[{model_name}] Val Accuracy: {val['accuracy']:.4f} | "
+            f"F1: {val['f1']:.4f} | Kappa: {val['kappa']:.4f}"
+        )
+        if evaluate_test:
+            test = results["test"]
+            print(
+                f"[{model_name}] Test Accuracy: {test['accuracy']:.4f} | "
+                f"F1: {test['f1']:.4f} | Kappa: {test['kappa']:.4f}"
+            )
+
+    return model, results, history

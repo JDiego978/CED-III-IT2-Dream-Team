@@ -54,7 +54,8 @@ def _build_classifier(
     )
     return model
 
-    def build_dense(
+
+def build_dense(
     vocab_size: int,
     embedding_dim: int = 32,
     hidden_units: int = 32,
@@ -74,3 +75,54 @@ def _build_classifier(
         learning_rate=learning_rate,
         max_len=max_len,
     )
+
+
+def build_simple_rnn(
+    vocab_size: int,
+    embedding_dim: int = 32,
+    rnn_units: int = 32,
+    dropout: float = 0.3,
+    learning_rate: float = 0.001,
+    max_len: int = MAX_LEN,
+    **kwargs,
+):
+    """Build and compile a vanilla SimpleRNN binary classifier."""
+    units = _resolve_units(rnn_units, kwargs)
+    return _build_classifier(
+        name="simple_rnn",
+        vocab_size=vocab_size,
+        embedding_dim=embedding_dim,
+        core_layers=[SimpleRNN(units)],
+        dropout=dropout,
+        learning_rate=learning_rate,
+        max_len=max_len,
+    )
+
+
+def build_lstm(
+    vocab_size: int,
+    embedding_dim: int = 32,
+    lstm_units: int = 32,
+    dropout: float = 0.3,
+    learning_rate: float = 0.001,
+    max_len: int = MAX_LEN,
+    **kwargs,
+):
+    """Build and compile an LSTM binary classifier."""
+    units = _resolve_units(lstm_units, kwargs)
+    return _build_classifier(
+        name="lstm",
+        vocab_size=vocab_size,
+        embedding_dim=embedding_dim,
+        core_layers=[LSTM(units)],
+        dropout=dropout,
+        learning_rate=learning_rate,
+        max_len=max_len,
+    )
+
+
+BUILDERS = {
+    "dense": build_dense,
+    "simple_rnn": build_simple_rnn,
+    "lstm": build_lstm,
+}

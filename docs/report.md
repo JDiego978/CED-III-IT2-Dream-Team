@@ -2,8 +2,6 @@
 
 Dream Team — Computación y Estructuras Discretas III, Universidad Icesi, 2026-2
 
-> Draft. Sections 1 and 2 are complete. Sections 3 to 6 are written by the rest of the team.
-
 ## 1. Introduction and objectives
 
 Reddit comments are short, informal and emotionally charged: they contain slang, irony and

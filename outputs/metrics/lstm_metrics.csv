@@ -1,0 +1,4 @@
+model,part,accuracy,precision,recall,f1,kappa
+lstm,train,0.891,0.919,0.856,0.887,0.781
+lstm,validation,0.744,0.76,0.712,0.735,0.488
+lstm,test,0.745,0.758,0.72,0.738,0.49

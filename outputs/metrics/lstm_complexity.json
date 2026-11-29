@@ -1,0 +1,13 @@
+{
+  "model": "lstm",
+  "parameters": 25601,
+  "train_seconds": 10.1,
+  "epochs": 11,
+  "test_inference_ms_per_comment": 0.82,
+  "best_params": {
+    "embedding_dim": 32,
+    "hidden_units": 32,
+    "dropout": 0.4,
+    "learning_rate": 0.0005
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "model": "dense",
+  "parameters": 18337,
+  "train_seconds": 2.0,
+  "epochs": 13,
+  "test_inference_ms_per_comment": 0.11,
+  "best_params": {
+    "embedding_dim": 32,
+    "hidden_units": 32,
+    "dropout": 0.2,
+    "learning_rate": 0.001
+  }
+}

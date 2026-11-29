@@ -1,0 +1,13 @@
+{
+  "model": "rnn",
+  "parameters": 10225,
+  "train_seconds": 8.7,
+  "epochs": 14,
+  "test_inference_ms_per_comment": 0.61,
+  "best_params": {
+    "embedding_dim": 16,
+    "hidden_units": 32,
+    "dropout": 0.2,
+    "learning_rate": 0.0005
+  }
+}

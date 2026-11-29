@@ -1,0 +1,4 @@
+model,part,accuracy,precision,recall,f1,kappa
+dense,train,0.952,0.983,0.919,0.95,0.903
+dense,validation,0.725,0.731,0.712,0.722,0.45
+dense,test,0.75,0.766,0.72,0.742,0.5

@@ -227,15 +227,29 @@ parameters the model nearly memorises the training set, yet generalises because 
 knowledge of English comes from pretraining, not from the 640 comments. Training takes 71 s on a
 GTX 1650 Ti and inference about 3 ms per comment.
 
-<!-- TODO when Dense/RNN/LSTM metrics are in outputs/metrics/: add Table 2 from
-notebooks/05_model_comparison.ipynb (test accuracy, precision, recall, F1, kappa, parameters,
-training time) and the McNemar p-values against DistilBERT. -->
+**Comparison of all models.** Table 5 puts the four models side by side on the same test set
+(notebook 05). DistilBERT is 14 points of accuracy above the best model trained from scratch, and it
+also has the smallest gap between train and test accuracy (0.10, against 0.15–0.30), even though it
+has about 2,600 times more parameters than the LSTM.
+
+| Model | Accuracy | F1 | Kappa | Train − test acc. | Parameters | McNemar vs DistilBERT (Holm p) |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline (`most_frequent`) | 0.500 | 0.000 | 0.00 | 0.00 | – | 89 vs 11, p < 10⁻¹⁴ |
+| Dense | 0.750 | 0.742 | 0.50 | 0.20 | 18,337 | 35 vs 7, p < 0.001 |
+| RNN | 0.640 | 0.681 | 0.28 | 0.30 | 10,225 | 56 vs 6, p < 10⁻⁹ |
+| LSTM | 0.745 | 0.738 | 0.49 | 0.15 | 25,601 | 39 vs 10, p < 0.001 |
+| **DistilBERT** | **0.890** | **0.890** | **0.78** | 0.10 | 66,955,010 | – |
+
+*Table 5. Test results of every model (200 comments). The McNemar column gives the comments only
+DistilBERT gets right versus the comments only the other model gets right.*
 
 **Significance.** Accuracies on the same 200 comments are paired, so models are compared with the
-exact McNemar test [12] with Holm correction (notebook 05). DistilBERT versus the `most_frequent`
-baseline: 89 comments only DistilBERT gets right versus 11 only the baseline gets right,
-p < 10⁻¹⁵. Differences smaller than about 4–7 accuracy points between two models are within the noise
-of this test set.
+exact McNemar test [12], which only counts the comments where two models disagree, with Holm
+correction for the 10 pairs (notebook 05). DistilBERT is significantly better than every other model.
+The RNN is significantly worse than the Dense model (p = 0.02) and the LSTM (p = 0.03), and the Dense
+model and the LSTM are indistinguishable: they disagree on 31 comments, split 16 to 15 (p = 1.0).
+Differences smaller than about 4–7 accuracy points between two models are within the noise of this
+test set.
 
 **Interpretability.** Attention maps are a tempting explanation, but they are not faithful here
 [7, 8]. With attention rollout [6], 57% of the attention from `[CLS]` goes to `[CLS]`/`[SEP]`, 11% to
@@ -267,8 +281,11 @@ not computational power but **prior knowledge**: DistilBERT starts from a model 
 
 ## 6. Conclusions and future work
 
-<!-- TODO: add one sentence per neural model once their results are in Section 4. -->
-
+- All four models beat the baseline. Among the models trained from scratch, the Dense network
+  (0.750) and the LSTM (0.745) are tied: on comments of about 6 tokens, knowing which words appear
+  is almost as useful as knowing their order, so the LSTM's memory has little to work with.
+- The vanilla RNN is the weakest (0.640) and overfits the most (0.30 gap between train and test),
+  in line with its single, constantly overwritten hidden state.
 - A small pretrained Transformer clearly solves the task: 0.89 accuracy and 0.78 kappa on a balanced
   test set where chance is 0.50 and the baseline cannot pass about 0.58, at the price of 67M
   parameters, a GPU-friendly but heavier training and much weaker interpretability.

@@ -37,10 +37,13 @@ data/
 ├── raw/             # original GoEmotions files from Kaggle (~4 MB, included)
 ├── processed/       # train.csv (640), validation.csv (160), test.csv (200)
 └── README.md        # dataset source, decisions and preprocessing
-notebooks/           # 01_eda, 02_baseline_model, 03_dense_rnn_lstm, 04_transformer_extension
-src/                 # data_loader, sampling, preprocessing, split (+ models, train, evaluate)
+notebooks/           # 01_eda, 02_baseline_model, 03_dense_rnn_lstm,
+                     # 04_transformer_extension, 05_model_comparison
+src/                 # data: data_loader, sampling, preprocessing, split, sequences
+                     # models: models, train, tune, transformer
+                     # evaluation: evaluate, comparison, visualize
 outputs/             # figures, metrics, saved models
-docs/                # report.pdf, presentation.pdf, references.bib
+docs/                # report, presentation, AI usage
 prompts/             # record of generative-AI usage
 logs/                # training logs and experiment notes
 ```
@@ -86,7 +89,34 @@ The first run downloads `distilbert-base-uncased` (~270 MB) from Hugging Face.
 
    Tune hyperparameters on `validation`; use `test` only for the final evaluation.
 
-## Status
+4. Every model notebook saves its results in `outputs/metrics/` under the model's name (`dense`,
+   `rnn`, `lstm`, `distilbert`): `<model>_metrics.csv` (metrics per split),
+   `<model>_test_predictions.csv` (one row per test comment) and `<model>_complexity.json`
+   (parameters and training/inference time). Notebook 05 only reads these files, so it runs in
+   seconds and must be re-run whenever a model changes.
 
-Work in progress. Data preparation, EDA and baseline come first; neural models and the
-Transformer extension follow.
+| Notebook | What it does | Run time |
+|---|---|---|
+| `01_eda` | Exploratory analysis of GoEmotions and of the 1,000-comment sample | ~1 min |
+| `02_baseline_model` | `DummyClassifier` baseline and its variability over 1,000 seeds | ~1 min |
+| `03_dense_rnn_lstm` | Hyperparameter search and final training of Dense, RNN and LSTM | a few min (CPU) |
+| `04_transformer_extension` | DistilBERT: tuning grid, test with 5 seeds, attention vs occlusion | ~30 min on a GTX 1650 Ti |
+| `05_model_comparison` | Metrics, McNemar tests, confusion matrices, cost and Turing Machine comparison | seconds |
+
+Notebook 04 saves the fine-tuned model in `outputs/saved_models/distilbert/` (not versioned,
+~260 MB); its interpretability section needs that folder, so run the notebook from the top.
+
+## Results
+
+Test set, 200 comments (100 per class), each model evaluated once:
+
+| Model | Accuracy | F1 | Kappa |
+|---|---:|---:|---:|
+| Baseline (`most_frequent`) | 0.500 | 0.000 | 0.00 |
+| Dense | 0.750 | 0.742 | 0.50 |
+| RNN | 0.640 | 0.681 | 0.28 |
+| LSTM | 0.745 | 0.738 | 0.49 |
+| DistilBERT | **0.890** | **0.890** | **0.78** |
+
+DistilBERT is significantly better than every other model (McNemar test with Holm correction);
+Dense and LSTM are tied. See `docs/report.md` for the full analysis.

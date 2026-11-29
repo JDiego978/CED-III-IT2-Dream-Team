@@ -1,0 +1,4 @@
+model,part,accuracy,precision,recall,f1,kappa
+rnn,train,0.936,0.921,0.953,0.937,0.872
+rnn,validation,0.675,0.659,0.725,0.69,0.35
+rnn,test,0.64,0.611,0.77,0.681,0.28

@@ -160,6 +160,27 @@ The LSTM chose the highest dropout and the lower learning rate. Both slow down m
 fits what the early stopping experiment showed: with only 640 training comments, the main risk is
 overfitting.
 
+## 3.4. Neural models: Dense NN and Simple RNN
+
+Both models use the shared word-level vocabulary built from the 640 training comments (`MAX_LEN = 20`, `mask_zero=True`) and are trained with Adam (`binary_crossentropy`) and `EarlyStopping` on `validation` loss (`patience=4`, `restore_best_weights=True`).
+
+- Dense NN (`dense`): `Embedding` → `GlobalAveragePooling1D` → `Dense(relu)` → `Dropout` → `Dense(1, sigmoid)`. Early stopping triggered at epoch 13 and restored epoch 9 (`val_loss = 0.5143`).
+- Simple RNN (`simple_rnn`): `Embedding` → `SimpleRNN` → `Dropout` → `Dense(1, sigmoid)`. Early stopping triggered at epoch 14 and restored epoch 10 (`val_loss = 0.6493`).
+
+Results obtained from the test in console:
+
+| Model | Split | Accuracy | Precision | Recall | F1 | Kappa |
+|---|---|---:|---:|---:|---:|---:|
+| `dense` | train | 0.952 | 0.983 | 0.919 | 0.950 | 0.903 |
+| `dense` | validation | 0.725 | 0.731 | 0.712 | 0.722 | 0.450 |
+| `dense` | test | **0.750** | 0.766 | 0.720 | **0.742** | **0.500** |
+| `simple_rnn` | train | 0.936 | 0.921 | 0.953 | 0.937 | 0.872 |
+| `simple_rnn` | validation | 0.675 | 0.659 | 0.725 | 0.690 | 0.350 |
+| `simple_rnn` | test | **0.640** | 0.611 | 0.770 | **0.681** | **0.280** |
+
+
+The most important things we found were that these two models outperform the DummyClassifier with a baseline accuracy of 0.58. Yet, both of the models have a significant overfitting, which is expected given the small training set of 640 comments that were used in the final test. On these short comments, that are 6.4 tokens on average, the Dense model outperforms the SimpleRNN by 11 acuracy points on test, having results of (0.750 vs 0.640) and keeps a balanced precision-recall rate of 0.766 vs 0.720. On the other hand the SimpleRNN model has a higher recall at the expense of precision (0.770 vs. 0.611).
+
 ## 4. Results
 
 Each model was evaluated once on the test set with its final configuration (Table 3).
@@ -281,6 +302,8 @@ not computational power but **prior knowledge**: DistilBERT starts from a model 
 
 ## 6. Conclusions and future work
 
+- Dense NN: This model had a test accuracy of 0.750 and 0.5 kappa. Is the strongest model trained because it doesn't need as much inputs as the others do to have a certain level of accuracy. With only 640 comments it is enough for the model to get to precise conclutions because the order does not affect the meaning of the message.
+- Simple RNN: Had a test accuracy of 0.640 and 0.280 kappa, surpassing the baseline of 0.58. The problem of the model is that usually it is better than the Dense model with more data and longer inputs that guarantee that the order of the words is going to affect the mening of a bigger input. Because we cleaned the inputs and just received an average input of 6.4 tokens, it was too small for it to change the meaninig of the comments, besides of already having classifications of the comments by feelings. So, even though we thought the model was going to have a bigger accuracy because the order matters, in small inputs was proven that it doesn't matter.
 - All four models beat the baseline. Among the models trained from scratch, the Dense network
   (0.750) and the LSTM (0.745) are tied: on comments of about 6 tokens, knowing which words appear
   is almost as useful as knowing their order, so the LSTM's memory has little to work with.

@@ -94,7 +94,115 @@ strategies average 0.50 over 1,000 seeds, but 95% of their runs fall between 0.4
 model must clearly exceed about 0.58 accuracy (and a kappa of about 0.15) before it can be told apart
 from guessing on this test set.
 
-<!-- Sections 3-4: Dense/RNN/LSTM models and their evaluation (teammates) -->
+## 3. Neural models
+
+All three models share the same input and output, so the only thing that changes between them is the
+middle layer. Each comment becomes a sequence of 20 token ids, built from a vocabulary learned on the
+training set only (tokens seen at least twice; `<PAD>` = 0 and `<OOV>` = 1). An `Embedding` layer turns
+every id into a dense vector and uses `mask_zero=True`, so the padding positions are ignored by the
+layers that come after it. The output is a single sigmoid unit that gives the probability of the
+positive class, and a comment is labeled positive when that probability is at least 0.5.
+
+All models are trained the same way: binary cross-entropy, the Adam optimizer, batches of 32, at most
+30 epochs and seed 42. Training stops early when the validation loss has not improved for 4 epochs,
+and the weights of the best epoch are restored.
+
+### 3.1 Dense neural network
+
+The Dense model averages the embeddings of the real tokens (`GlobalAveragePooling1D`) and passes that
+average through a `Dense` layer with ReLU, then dropout and the output unit. Because it averages, it
+ignores word order: "not good" and "good not" look the same to it. It works like a weighted bag of
+words, which makes it the simplest point of comparison for the sequential models.
+
+### 3.2 Vanilla RNN
+
+The RNN (`SimpleRNN`) reads the comment one token at a time and updates a hidden state after each one,
+so the order of the words now matters. The final state summarizes the whole comment and goes to dropout
+and the output unit. Its weakness is memory: during training the gradient shrinks as it travels back
+through the steps (the vanishing gradient problem), so the first tokens of a comment have less influence
+than the last ones.
+
+### 3.3 LSTM
+
+The LSTM [2] keeps the same structure as the RNN but replaces its cell with one that has a separate
+cell state and three gates (input, forget and output). The gates learn what to store, what to forget
+and what to show at each step, which lets information travel further along the sequence without
+fading. The model is `Embedding → LSTM → Dropout → Dense(1, sigmoid)`.
+
+**Why early stopping.** Before tuning, we trained the LSTM for 30 full epochs and compared it with the
+same model using early stopping. Without it, the model memorized the training set (train accuracy 0.98)
+while the validation loss tripled, from 0.65 at epoch 4 to 1.56 at epoch 30. Validation accuracy barely
+moved (about 0.69), which means the model was not learning anything new, only becoming overconfident
+in its mistakes. Early stopping kept the epoch with the lowest validation loss and needed far fewer
+epochs, so we used it for every model.
+
+**Exploratory search.** We then ran a first search over 24 LSTM configurations (16, 32 or 64 units;
+batch size 16 or 32; dropout 0.3 or 0.5; minimum token frequency 1 or 2), choosing by validation loss.
+The clearest result concerns the vocabulary: the eight best configurations all used a minimum frequency
+of 2. Keeping tokens that appear only once adds hundreds of ids the model sees a single time, and with
+64 units the model collapsed to predicting almost everything as negative (recall 0.10). This is why the
+final vocabulary drops tokens seen only once.
+
+**Final tuning.** For the final comparison, the three models were tuned with the same grid so that none
+of them gets an advantage: embedding size {16, 32}, hidden units {16, 32}, dropout {0.2, 0.4} and
+learning rate {0.001, 0.0005}, 16 combinations per model, chosen by validation F1. The test set was not
+used at any point of this process. Table 2 shows the selected configurations.
+
+| Model | Embedding | Units | Dropout | Learning rate | Epochs | Parameters |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 32 | 32 | 0.2 | 0.001 | 13 | 18,337 |
+| RNN | 16 | 32 | 0.2 | 0.0005 | 14 | 10,225 |
+| LSTM | 32 | 32 | 0.4 | 0.0005 | 11 | 25,601 |
+
+*Table 2. Best configuration of each model on validation, epochs run before early stopping, and number of trainable parameters.*
+
+The LSTM chose the highest dropout and the lower learning rate. Both slow down memorization, which
+fits what the early stopping experiment showed: with only 640 training comments, the main risk is
+overfitting.
+
+## 4. Results
+
+Each model was evaluated once on the test set with its final configuration (Table 3).
+
+| Model | Accuracy | Precision | Recall | F1 | Kappa |
+|---|---:|---:|---:|---:|---:|
+| Baseline (`most_frequent`) | 0.500 | 0.000 | 0.000 | 0.000 | 0.00 |
+| Dense | **0.750** | **0.766** | 0.720 | **0.742** | **0.50** |
+| RNN | 0.640 | 0.611 | **0.770** | 0.681 | 0.28 |
+| LSTM | 0.745 | 0.758 | 0.720 | 0.738 | 0.49 |
+
+*Table 3. Test results (200 comments, 100 per class). Positive class = 1.*
+
+| Model | Train acc. | Validation acc. | Test acc. | Training time (s) | Inference (ms/comment) |
+|---|---:|---:|---:|---:|---:|
+| Dense | 0.952 | 0.725 | 0.750 | 2.1 | 0.12 |
+| RNN | 0.936 | 0.675 | 0.640 | 8.4 | 0.57 |
+| LSTM | 0.891 | 0.744 | 0.745 | 10.2 | 0.80 |
+
+*Table 4. Accuracy on each part and training cost (CPU).*
+
+**All three models clearly beat the baseline.** Each one is above the 0.58 accuracy and 0.15 kappa that
+separate a real model from guessing on this test set (Section 2).
+
+**The LSTM and the Dense model are tied.** They differ by 0.005 accuracy, which is a single comment out
+of 200, far inside the ±6.9 point margin of the test set. The LSTM had the best validation score (0.744)
+and is the most consistent across validation and test, but it does not beat the much simpler Dense model.
+The reason is the data: after preprocessing, comments have 6.4 tokens on average and 17 at most, so there
+are no long-range dependencies for the LSTM's memory to exploit. On such short texts, knowing which words
+appear is almost as useful as knowing their order.
+
+**The vanilla RNN is the weakest and least stable model.** It dropped from 0.675 on validation to 0.640
+on test, and its high recall with low precision shows that it labels too many comments as positive. Its
+kappa of 0.28 is about half that of the other two.
+
+**The LSTM overfits the least.** Its gap between train and test accuracy is 0.15, against 0.20 for the
+Dense model and 0.30 for the RNN, thanks to its higher dropout and lower learning rate. The price is
+cost: it has the most parameters and takes about five times longer to train than the Dense model.
+
+**Limitation.** These results come from a single seed on a small dataset. In our own runs, changing only
+the initial weights moved the LSTM's validation accuracy by about 0.04, which is larger than the
+difference between the LSTM and the Dense model. The ranking between those two should therefore be read
+as a tie, not as a win for either one.
 
 ## 5. Transformer extension and comparative analysis
 

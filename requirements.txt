@@ -8,3 +8,7 @@ matplotlib>=3.8
 wordcloud>=1.9
 jupyter>=1.0
 pytest>=8.0
+# Transformer extension (DistilBERT). For a CUDA GPU install torch first from
+# https://pytorch.org (e.g. --index-url https://download.pytorch.org/whl/cu126).
+torch>=2.4
+transformers>=4.46,<5

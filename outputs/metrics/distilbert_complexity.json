@@ -1,0 +1,9 @@
+{
+  "model": "distilbert",
+  "parameters": 66955010,
+  "trainable_parameters": 66955010,
+  "train_seconds": 71.2,
+  "epochs": 4,
+  "test_inference_ms_per_comment": 2.91,
+  "device": "NVIDIA GeForce GTX 1650 Ti"
+}

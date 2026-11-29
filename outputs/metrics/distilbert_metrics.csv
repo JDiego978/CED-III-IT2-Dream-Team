@@ -1,0 +1,4 @@
+model,part,accuracy,precision,recall,f1,kappa
+distilbert,train,0.994,0.997,0.991,0.994,0.988
+distilbert,validation,0.881,0.896,0.862,0.879,0.762
+distilbert,test,0.89,0.89,0.89,0.89,0.78

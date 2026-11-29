@@ -94,115 +94,88 @@ strategies average 0.50 over 1,000 seeds, but 95% of their runs fall between 0.4
 model must clearly exceed about 0.58 accuracy (and a kappa of about 0.15) before it can be told apart
 from guessing on this test set.
 
-## 3. Neural models
+<!-- Sections 3-4: Dense/RNN/LSTM models and their evaluation (teammates) -->
 
-All three models share the same input and output, so the only thing that changes between them is the
-middle layer. Each comment becomes a sequence of 20 token ids, built from a vocabulary learned on the
-training set only (tokens seen at least twice; `<PAD>` = 0 and `<OOV>` = 1). An `Embedding` layer turns
-every id into a dense vector and uses `mask_zero=True`, so the padding positions are ignored by the
-layers that come after it. The output is a single sigmoid unit that gives the probability of the
-positive class, and a comment is labeled positive when that probability is at least 0.5.
+## 5. Transformer extension and comparative analysis
 
-All models are trained the same way: binary cross-entropy, the Adam optimizer, batches of 32, at most
-30 epochs and seed 42. Training stops early when the validation loss has not improved for 4 epochs,
-and the weights of the best epoch are restored.
+**DistilBERT.** We fine-tune `distilbert-base-uncased` [4] (6 layers, 12 attention heads, 67M
+parameters) with a two-class head on the same 640 training comments. Unlike the recurrent models it
+reads the **original text** with its pretrained WordPiece tokenizer: stopwords, punctuation and word
+order are context its attention was pretrained to use, and rare words are split into known sub-words,
+so only 0.1% of the validation/test tokens are unknown, against 47.6% `<OOV>` with the word-level
+vocabulary learned from 640 comments. All layers are trained with AdamW, weight decay 0.01, 10%
+linear warm-up and mixed precision. The learning rate (2e-5, 3e-5, 5e-5), batch size (16, 32) and
+number of epochs (1–4) were tuned on **validation**, repeating every configuration with 3 seeds because
+with so few examples the seed alone moves the F1 by up to 0.07. The best setting, **5e-5, batch 16,
+4 epochs**, reached a mean validation F1 of 0.873 ± 0.009; batch 16 won at every learning rate (twice
+as many updates per epoch). Validation loss rose after epoch 2 while F1 stayed flat: the model became
+over-confident without changing its decisions.
 
-### 3.1 Dense neural network
+**Test results.** With that configuration fixed, the model was trained once per seed and evaluated
+once on test. The official run (seed 42, fixed in advance) scores **accuracy 0.890, precision 0.890,
+recall 0.890, F1 0.890 and kappa 0.780**; over 5 seeds the mean is 0.871 ± 0.012 accuracy and
+0.742 ± 0.025 kappa, the range we use to compare models. Training accuracy is 0.994: with 67M
+parameters the model nearly memorises the training set, yet generalises because almost all its
+knowledge of English comes from pretraining, not from the 640 comments. Training takes 71 s on a
+GTX 1650 Ti and inference about 3 ms per comment.
 
-The Dense model averages the embeddings of the real tokens (`GlobalAveragePooling1D`) and passes that
-average through a `Dense` layer with ReLU, then dropout and the output unit. Because it averages, it
-ignores word order: "not good" and "good not" look the same to it. It works like a weighted bag of
-words, which makes it the simplest point of comparison for the sequential models.
+<!-- TODO when Dense/RNN/LSTM metrics are in outputs/metrics/: add Table 2 from
+notebooks/05_model_comparison.ipynb (test accuracy, precision, recall, F1, kappa, parameters,
+training time) and the McNemar p-values against DistilBERT. -->
 
-### 3.2 Vanilla RNN
+**Significance.** Accuracies on the same 200 comments are paired, so models are compared with the
+exact McNemar test [12] with Holm correction (notebook 05). DistilBERT versus the `most_frequent`
+baseline: 89 comments only DistilBERT gets right versus 11 only the baseline gets right,
+p < 10⁻¹⁵. Differences smaller than about 4–7 accuracy points between two models are within the noise
+of this test set.
 
-The RNN (`SimpleRNN`) reads the comment one token at a time and updates a hidden state after each one,
-so the order of the words now matters. The final state summarizes the whole comment and goes to dropout
-and the output unit. Its weakness is memory: during training the gradient shrinks as it travels back
-through the steps (the vanishing gradient problem), so the first tokens of a comment have less influence
-than the last ones.
+**Interpretability.** Attention maps are a tempting explanation, but they are not faithful here
+[7, 8]. With attention rollout [6], 57% of the attention from `[CLS]` goes to `[CLS]`/`[SEP]`, 11% to
+punctuation and only 32% to words, and "This is good." and "This is not good." receive almost the same
+pattern despite opposite predictions (0.997 vs 0.007). Word occlusion (delete a word and measure the
+change in P(positive)) does find the decisive words (*not* −0.99, *can't* −0.92) and, over the test
+set, recovers the polarity cues found in the EDA (*sorry, sadly, hate* / *thank, hope, awesome*).
+Because it only needs predictions, occlusion is the method that applies equally to the Dense, RNN and
+LSTM models. The 22 test errors are mostly made with confidence above 0.97 and fall into sarcasm
+("Improvement amirite?"), double negation ("I can't not pick [...] too damn fun") and debatable gold
+labels ("He literally looks like a potato" labeled positive).
 
-### 3.3 LSTM
+**Relation to Turing Machines.** A Turing Machine (TM) combines a finite control with an unbounded
+tape read **one cell at a time** [5]. The Dense network has no memory and no notion of order: it
+computes a fixed function of a bag of features. The vanilla RNN behaves like a TM that applies the
+same learned transition function at every step but owns a single fixed-size cell that it overwrites
+each time; with unbounded precision RNNs are Turing-complete [9], but with finite precision they act
+as finite automata, and the effect of an early *not* fades as the state is rewritten (vanishing
+gradient). The LSTM adds gates that learn when to write, keep or erase its cell state, which lets it
+count, something a finite-precision vanilla RNN cannot do [10]. The Transformer removes the sequential
+head altogether: every token reads every other token in one step (path length 1 instead of *n*),
+positions are processed in parallel and the cost grows with *n*²; it is Turing-complete only under
+unbounded precision and decoding steps [11], while a fixed-depth encoder like ours computes a bounded
+function of a 64-token window. Neural Turing Machines [13] join both views: a recurrent controller
+reading and writing an external memory through attention. Sentiment of a short comment is a finite,
+decidable function, so no model needs universal computation; the decisive difference in this task is
+not computational power but **prior knowledge**: DistilBERT starts from a model pretrained on about
+3.3 billion words, while the other models must learn English from 640 comments.
 
-The LSTM [2] keeps the same structure as the RNN but replaces its cell with one that has a separate
-cell state and three gates (input, forget and output). The gates learn what to store, what to forget
-and what to show at each step, which lets information travel further along the sequence without
-fading. The model is `Embedding → LSTM → Dropout → Dense(1, sigmoid)`.
+## 6. Conclusions and future work
 
-**Why early stopping.** Before tuning, we trained the LSTM for 30 full epochs and compared it with the
-same model using early stopping. Without it, the model memorized the training set (train accuracy 0.98)
-while the validation loss tripled, from 0.65 at epoch 4 to 1.56 at epoch 30. Validation accuracy barely
-moved (about 0.69), which means the model was not learning anything new, only becoming overconfident
-in its mistakes. Early stopping kept the epoch with the lowest validation loss and needed far fewer
-epochs, so we used it for every model.
+<!-- TODO: add one sentence per neural model once their results are in Section 4. -->
 
-**Exploratory search.** We then ran a first search over 24 LSTM configurations (16, 32 or 64 units;
-batch size 16 or 32; dropout 0.3 or 0.5; minimum token frequency 1 or 2), choosing by validation loss.
-The clearest result concerns the vocabulary: the eight best configurations all used a minimum frequency
-of 2. Keeping tokens that appear only once adds hundreds of ids the model sees a single time, and with
-64 units the model collapsed to predicting almost everything as negative (recall 0.10). This is why the
-final vocabulary drops tokens seen only once.
+- A small pretrained Transformer clearly solves the task: 0.89 accuracy and 0.78 kappa on a balanced
+  test set where chance is 0.50 and the baseline cannot pass about 0.58, at the price of 67M
+  parameters, a GPU-friendly but heavier training and much weaker interpretability.
+- With only 640 training comments, results move by several points with the random seed; reporting
+  the mean over seeds and testing differences with McNemar is necessary before claiming that one
+  model is better.
+- Attention weights should not be read as explanations; behavioural tests such as occlusion are
+  more faithful and comparable across architectures.
+- The remaining errors (sarcasm, double negation, labels given without the thread's context) are
+  limits of both the models and the data.
 
-**Final tuning.** For the final comparison, the three models were tuned with the same grid so that none
-of them gets an advantage: embedding size {16, 32}, hidden units {16, 32}, dropout {0.2, 0.4} and
-learning rate {0.001, 0.0005}, 16 combinations per model, chosen by validation F1. The test set was not
-used at any point of this process. Table 2 shows the selected configurations.
-
-| Model | Embedding | Units | Dropout | Learning rate | Epochs | Parameters |
-|---|---:|---:|---:|---:|---:|---:|
-| Dense | 32 | 32 | 0.2 | 0.001 | 13 | 18,337 |
-| RNN | 16 | 32 | 0.2 | 0.0005 | 14 | 10,225 |
-| LSTM | 32 | 32 | 0.4 | 0.0005 | 11 | 25,601 |
-
-*Table 2. Best configuration of each model on validation, epochs run before early stopping, and number of trainable parameters.*
-
-The LSTM chose the highest dropout and the lower learning rate. Both slow down memorization, which
-fits what the early stopping experiment showed: with only 640 training comments, the main risk is
-overfitting.
-
-## 4. Results
-
-Each model was evaluated once on the test set with its final configuration (Table 3).
-
-| Model | Accuracy | Precision | Recall | F1 | Kappa |
-|---|---:|---:|---:|---:|---:|
-| Baseline (`most_frequent`) | 0.500 | 0.000 | 0.000 | 0.000 | 0.00 |
-| Dense | **0.750** | **0.766** | 0.720 | **0.742** | **0.50** |
-| RNN | 0.640 | 0.611 | **0.770** | 0.681 | 0.28 |
-| LSTM | 0.745 | 0.758 | 0.720 | 0.738 | 0.49 |
-
-*Table 3. Test results (200 comments, 100 per class). Positive class = 1.*
-
-| Model | Train acc. | Validation acc. | Test acc. | Training time (s) | Inference (ms/comment) |
-|---|---:|---:|---:|---:|---:|
-| Dense | 0.952 | 0.725 | 0.750 | 2.1 | 0.12 |
-| RNN | 0.936 | 0.675 | 0.640 | 8.4 | 0.57 |
-| LSTM | 0.891 | 0.744 | 0.745 | 10.2 | 0.80 |
-
-*Table 4. Accuracy on each part and training cost (CPU).*
-
-**All three models clearly beat the baseline.** Each one is above the 0.58 accuracy and 0.15 kappa that
-separate a real model from guessing on this test set (Section 2).
-
-**The LSTM and the Dense model are tied.** They differ by 0.005 accuracy, which is a single comment out
-of 200, far inside the ±6.9 point margin of the test set. The LSTM had the best validation score (0.744)
-and is the most consistent across validation and test, but it does not beat the much simpler Dense model.
-The reason is the data: after preprocessing, comments have 6.4 tokens on average and 17 at most, so there
-are no long-range dependencies for the LSTM's memory to exploit. On such short texts, knowing which words
-appear is almost as useful as knowing their order.
-
-**The vanilla RNN is the weakest and least stable model.** It dropped from 0.675 on validation to 0.640
-on test, and its high recall with low precision shows that it labels too many comments as positive. Its
-kappa of 0.28 is about half that of the other two.
-
-**The LSTM overfits the least.** Its gap between train and test accuracy is 0.15, against 0.20 for the
-Dense model and 0.30 for the RNN, thanks to its higher dropout and lower learning rate. The price is
-cost: it has the most parameters and takes about five times longer to train than the Dense model.
-
-**Limitation.** These results come from a single seed on a small dataset. In our own runs, changing only
-the initial weights moved the LSTM's validation accuracy by about 0.04, which is larger than the
-difference between the LSTM and the Dense model. The ranking between those two should therefore be read
-as a tie, not as a win for either one.
+**Future work.** Use more of the 28,137 candidate comments (the 500 + 500 sample is a constraint of the
+assignment), try pretrained word embeddings (GloVe) in the recurrent models to separate the effect of
+the architecture from that of pretraining, compare with a Transformer trained from scratch, and
+evaluate on comments with their thread context to reduce label ambiguity.
 
 ## References
 
@@ -221,3 +194,26 @@ smaller, faster, cheaper and lighter," arXiv:1910.01108, 2019.
 
 [5] A. M. Turing, "On Computable Numbers, with an Application to the Entscheidungsproblem,"
 *Proc. London Mathematical Society*, vol. s2-42, no. 1, pp. 230–265, 1936.
+
+[6] S. Abnar and W. Zuidema, "Quantifying Attention Flow in Transformers," in *Proc. 58th Annual
+Meeting of the ACL*, 2020, pp. 4190–4197.
+
+[7] S. Jain and B. C. Wallace, "Attention is not Explanation," in *Proc. NAACL-HLT*, 2019,
+pp. 3543–3556.
+
+[8] S. Wiegreffe and Y. Pinter, "Attention is not not Explanation," in *Proc. EMNLP-IJCNLP*, 2019,
+pp. 11–20.
+
+[9] H. T. Siegelmann and E. D. Sontag, "On the Computational Power of Neural Nets," *Journal of
+Computer and System Sciences*, vol. 50, no. 1, pp. 132–150, 1995.
+
+[10] G. Weiss, Y. Goldberg, and E. Yahav, "On the Practical Computational Power of Finite Precision
+RNNs for Language Recognition," in *Proc. 56th Annual Meeting of the ACL*, 2018, pp. 740–745.
+
+[11] J. Pérez, P. Barceló, and J. Marinkovic, "Attention is Turing-Complete," *Journal of Machine
+Learning Research*, vol. 22, no. 75, pp. 1–35, 2021.
+
+[12] Q. McNemar, "Note on the Sampling Error of the Difference Between Correlated Proportions or
+Percentages," *Psychometrika*, vol. 12, no. 2, pp. 153–157, 1947.
+
+[13] A. Graves, G. Wayne, and I. Danihelka, "Neural Turing Machines," arXiv:1410.5401, 2014.

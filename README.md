@@ -55,6 +55,17 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+Use Python 3.10–3.12 (PyTorch and TensorFlow wheels may lag behind newer Python versions).
+The Transformer notebook runs on CPU, but a CUDA GPU makes fine-tuning much faster. On a machine
+with an NVIDIA GPU install the CUDA build of PyTorch **before** the requirements:
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+```
+
+The first run downloads `distilbert-base-uncased` (~270 MB) from Hugging Face.
+
 ## How to run
 
 1. The raw GoEmotions files are already in `data/raw/` and the processed splits in
